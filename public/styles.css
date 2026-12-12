@@ -492,6 +492,17 @@ footer.foot .line{font-family:var(--font-mono);font-size:11px;color:var(--muted)
 a.btn,a.ask-btn{text-decoration:none;display:inline-flex;align-items:center}
 .login-err{color:var(--red-deep)}
 
+/* Password sign-in, for invited guests without a Microsoft account. */
+.pw-login summary{cursor:pointer;font-family:var(--font-display);font-size:15px}
+.pw-form{display:grid;gap:12px;max-width:380px;margin-top:10px}
+.pw-form label{display:grid;gap:5px;font-weight:700;font-size:14px}
+.pw-form input{font-family:var(--font-body);font-size:15px;color:var(--ink);background:#fff;
+  border:2.5px solid var(--ink);border-radius:var(--radius-sm);padding:9px 12px;outline:none;transition:box-shadow .15s}
+.pw-form input:focus{box-shadow:var(--shadow-sm)}
+.pw-form .sec-tagline{margin:0}
+.pw-hint{font-weight:400;color:var(--muted)}
+.pw-ok{color:#0e7a4f}
+
 /* Signed out: the stats and the gear have nothing to show yet. */
 body.anon .stat,body.anon .gear-btn,body.anon .who{display:none}
 

@@ -92,6 +92,12 @@ jobs:
             [ "$code" = "200" ] || fail=1
           done
 
+          # Password sign-in answers, and refuses a wrong password.
+          code=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$B/auth/password" -H "Origin: $B" \
+            -H 'Content-Type: application/json' -d '{"email":"nobody@example.com","password":"wrong-password"}')
+          printf '  %-55s %s (wrong password)\n' "/auth/password" "$code"
+          [ "$code" = "401" ] || fail=1
+
           # And a signed-out caller must not reach any of it.
           for route in "/api/instructor/class" "/api/instructor/students"; do
             code=$(curl -s -o /dev/null -w '%{http_code}' "$B$route")

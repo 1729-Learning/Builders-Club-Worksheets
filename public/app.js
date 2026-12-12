@@ -653,7 +653,9 @@ async function renderSettings() {
   if (!s) { card.innerHTML = '<p class="sec-tagline">Couldn’t load your settings — check your connection and try again.</p>'; return; }
   appSettings.freeRoam = !!s.freeRoam;
   card.innerHTML = settingsCardHTML(s);
-  card.insertAdjacentHTML('afterend', progressCardHTML(s) + dataCardHTML() + dangerCardHTML());
+  const isPassword = me && me.signIn === 'password';
+  card.insertAdjacentHTML('afterend', progressCardHTML(s) + (isPassword ? passwordCardHTML() : '') + dataCardHTML() + dangerCardHTML());
+  if (isPassword) wirePasswordChange(false);
   updateHeader();
 }
 
@@ -2493,7 +2495,7 @@ function wire() {
 
 /* Signed out. The worksheets themselves say nothing about who you are, so this
    is the whole gate: one button that hands off to Microsoft. */
-function renderLogin({ devLogin, microsoft, configured, problem }) {
+function renderLogin({ devLogin, microsoft, configured, problem, passwordLogin }) {
   document.body.classList.add('anon');
   const note = {
     failed: 'That sign-in didn\u2019t go through. Try again, and tell your instructor if it keeps happening.',
@@ -2533,8 +2535,129 @@ function renderLogin({ devLogin, microsoft, configured, problem }) {
       <p>Scaffolded worksheets with an AI reviewer built in. Sign in and pick up exactly where you left off \u2014 your answers save themselves as you type.</p>
     </section>
     ${note ? `<section class="section is-active"><p class="sec-tagline login-err">${esc(note)}</p></section>` : ''}
-    ${microsoft ? signInCard : nothingCard}
+    ${microsoft ? signInCard : (passwordLogin ? '' : nothingCard)}
+    ${passwordLogin ? passwordLoginHTML(!microsoft) : ''}
     ${devLogin ? '<div class="answer-tools"><a class="ask-btn" href="/auth/dev" title="Local development only \u2014 add ?as=name for another test student">Dev sign-in</a></div>' : ''}`;
+  wirePasswordLogin();
+}
+
+/* ---------------------------------------------------------------- password accounts
+
+   For invited guests without a Microsoft account. Tucked behind a disclosure so
+   students, who all sign in with Microsoft, aren't led to think they need one. */
+function passwordLoginHTML(open) {
+  return `
+    <section class="section is-active">
+      <details class="pw-login"${open ? ' open' : ''}>
+        <summary>Sign in with a password</summary>
+        <p class="sec-tagline">Only if your instructor gave you a password account.</p>
+        <form class="pw-form" id="pwLoginForm">
+          <label>Email<input type="email" name="email" autocomplete="username" required></label>
+          <label>Password<input type="password" name="password" autocomplete="current-password" required></label>
+          <p class="sec-tagline login-err" id="pwLoginErr" hidden></p>
+          <div class="answer-tools"><button class="btn" type="submit">Sign in \u25b8</button></div>
+        </form>
+      </details>
+    </section>`;
+}
+
+/* Plain fetch rather than api(): a wrong password is a 401 here, and that must
+   not raise the "your sign-in expired" banner. */
+async function postJSON(path, body) {
+  const res = await fetch(path, {
+    method: 'POST', cache: 'no-store',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  let data = {};
+  try { data = await res.json(); } catch { /* not JSON */ }
+  return { ok: res.ok, data };
+}
+
+function wirePasswordForm(form, errEl, submit) {
+  if (!form) return;
+  form.addEventListener('submit', async e => {
+    e.preventDefault();
+    const btn = form.querySelector('button[type=submit]');
+    errEl.hidden = true;
+    btn.disabled = true;
+    try {
+      const msg = await submit(Object.fromEntries(new FormData(form)));
+      if (msg) { errEl.textContent = msg; errEl.hidden = false; }
+    } catch {
+      errEl.textContent = 'Couldn\u2019t reach the server. Check your connection and try again.';
+      errEl.hidden = false;
+    } finally {
+      btn.disabled = false;
+    }
+  });
+}
+
+function wirePasswordLogin() {
+  wirePasswordForm(document.getElementById('pwLoginForm'), document.getElementById('pwLoginErr'), async f => {
+    const { ok, data } = await postJSON('/auth/password', { email: f.email, password: f.password });
+    if (!ok) return data.error || 'That sign-in didn\u2019t go through. Try again.';
+    location.replace('/');
+  });
+}
+
+function passwordChangeFormHTML(forced) {
+  return `
+    <form class="pw-form" id="pwChangeForm">
+      <label>${forced ? 'One-time password' : 'Current password'}<input type="password" name="current" autocomplete="current-password" required></label>
+      <label>New password <span class="pw-hint">(at least 10 characters)</span><input type="password" name="next" autocomplete="new-password" minlength="10" required></label>
+      <label>New password, again<input type="password" name="again" autocomplete="new-password" minlength="10" required></label>
+      <p class="sec-tagline login-err" id="pwChangeErr" hidden></p>
+      <p class="sec-tagline pw-ok" id="pwChangeOk" hidden>Password changed. Any other device signed in to this account has been signed out.</p>
+      <div class="answer-tools">
+        <button class="btn" type="submit">${forced ? 'Set password and continue \u25b8' : 'Change password'}</button>
+        ${forced ? '<a class="ask-btn" href="/auth/logout">Sign out</a>' : ''}
+      </div>
+    </form>`;
+}
+
+function wirePasswordChange(forced) {
+  const form = document.getElementById('pwChangeForm');
+  wirePasswordForm(form, document.getElementById('pwChangeErr'), async f => {
+    if (f.next !== f.again) return 'The two new passwords don\u2019t match.';
+    const { ok, data } = await postJSON('/api/account/password', { current: f.current, next: f.next });
+    if (!ok) return data.error || 'That didn\u2019t go through. Try again.';
+    if (forced) { location.replace('/'); return; }
+    form.reset();
+    document.getElementById('pwChangeOk').hidden = false;
+  });
+}
+
+/* Signed in on a one-time password: the server refuses everything else until
+   it's changed, so this is the whole page. */
+function renderPasswordChange() {
+  document.body.classList.add('anon');
+  $('#view').innerHTML = `
+    <section class="hero">
+      <span class="kicker">Builders Club \u00b7 one semester</span>
+      <h1>Welcome${me && me.name ? ', ' + esc(me.name.split(' ')[0]) : ''}</h1>
+      <p>Choose your own password before you start. You\u2019ll use it with ${esc((me && me.email) || 'your email')} from now on.</p>
+    </section>
+    <section class="section is-active">
+      <div class="sec-headtext">
+        <div class="sec-kicker">ONE MORE STEP</div>
+        <h2 class="sec-title">Set your password</h2>
+      </div>
+      ${passwordChangeFormHTML(true)}
+    </section>`;
+  wirePasswordChange(true);
+}
+
+function passwordCardHTML() {
+  return `
+  <section class="section is-active">
+    <div class="sec-headtext">
+      <div class="sec-kicker">ACCOUNT</div>
+      <h2 class="sec-title">Change your password</h2>
+    </div>
+    <p class="sec-tagline">You sign in as <b>${esc(me.email)}</b>.</p>
+    ${passwordChangeFormHTML(false)}
+  </section>`;
 }
 
 /* Something went wrong that reloading might fix. Deliberately does NOT invent an
@@ -2602,10 +2725,12 @@ async function boot() {
       devLogin: !!who.devLogin,
       microsoft: !!who.microsoft,
       configured: who.configured,
+      passwordLogin: !!who.passwordLogin,
       problem,
     });
   }
   me = who;
+  if (me.mustChangePassword) return renderPasswordChange();
   document.body.classList.remove('anon');
 
   try {
@@ -2615,7 +2740,7 @@ async function boot() {
       // The session went away between /api/me and here — ask who we are again
       // so the page offers whichever sign-in methods this site has.
       const again = await fetchMe().catch(() => ({}));
-      return renderLogin({ devLogin: !!again.devLogin, microsoft: !!again.microsoft, configured: again.configured });
+      return renderLogin({ devLogin: !!again.devLogin, microsoft: !!again.microsoft, configured: again.configured, passwordLogin: !!again.passwordLogin });
     }
     return renderFatal('We couldn\u2019t load your work just now. Reload the page \u2014 nothing has been changed.');
   }
