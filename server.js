@@ -11,6 +11,7 @@
     store.js    per-student state, snapshots, settings, profiles, usage
     ai.js       provider calls plus concurrency, single-flight and daily caps
     auth.js     Microsoft sign-in, signed session cookies, CSRF
+    accounts.js password accounts for invited guests without Microsoft
     approvals.js  an instructor passing a step the AI won't
 
   Run it locally with: ALLOW_DEV_LOGIN=1 npm start
@@ -150,6 +151,14 @@ async function handleApi(req, res, pathname, url) {
 
   if (method === 'POST' && !auth.csrfOk(req)) {
     return sendJSON(res, 403, { error: 'bad origin' });
+  }
+
+  /* ---- a password account's own password ---- */
+
+  if (pathname === '/api/account/password' && method === 'POST') {
+    let body;
+    try { body = await readBody(req, 10_000); } catch { return sendJSON(res, 400, { error: 'bad request' }); }
+    return auth.changePassword(req, res, body, sendJSON);
   }
 
   /* ---- instructor ---- */
@@ -398,6 +407,14 @@ const server = http.createServer(async (req, res) => {
     if (pathname === '/auth/callback' && req.method === 'GET') return auth.finishLogin(req, res, url.searchParams);
     if (pathname === '/auth/logout') return auth.logout(req, res);
     if (pathname === '/auth/dev' && req.method === 'GET') return auth.devLogin(req, res, url.searchParams);
+    if (pathname === '/auth/password' && req.method === 'POST') {
+      // Outside /api, so the origin check handleApi makes has to happen here.
+      // Without it another site could sign a visitor into an account of its own.
+      if (!auth.csrfOk(req)) return sendJSON(res, 403, { error: 'bad origin' });
+      let body;
+      try { body = await readBody(req, 10_000); } catch { return sendJSON(res, 400, { error: 'bad request' }); }
+      return await auth.passwordLogin(req, res, body, sendJSON);
+    }
 
     if (pathname.startsWith('/api/')) return await handleApi(req, res, pathname, url);
 

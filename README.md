@@ -155,6 +155,22 @@ At the bottom of the Class screen, **⬇ Download class backup** writes one JSON
 
 Snapshots, volume backups and class backups protect different things and don't replace each other: snapshots undo one student's mistake, volume backups are the platform's copy of the disk, and a class backup is yours. Note that wiping a volume deletes its backups with it, and a deleted volume is recoverable for 48 hours via an emailed link.
 
+### Password accounts, for guests without Microsoft
+
+Someone you invite — a collaborator, a visiting teacher — may have no Microsoft account. Give them a password account instead. There is no sign-up page; you create each one on the server, where the data lives:
+
+```
+railway ssh -- node scripts/add-password-user.js --email guest@example.com --name "Guest Name"
+```
+
+It prints a **one-time password**. Pass it on privately. They open the site, expand **Sign in with a password** under the Microsoft button, and must choose their own password (10+ characters) before anything else loads. They can change it later under ⚙ Settings. That link only appears once at least one password account exists, so a class that never uses one never sees it.
+
+- **Make them an instructor** by adding the same email to `INSTRUCTOR_EMAILS`, exactly as for anyone else. It takes effect on their next reload.
+- **Forgotten password:** run the same command with `--reset` instead of `--name`. They get a new one-time password, every session they had ends, and their work is kept.
+- **Remove them:** delete the file the command printed (under `/data/accounts/`). Their sessions end on the next request. Their work stays under `students/` until you delete that too.
+- Accounts live in `/data/accounts/`, outside the class backup, so password hashes never end up in a downloaded file. `ALLOWED_EMAIL_DOMAINS` doesn't apply to them; you invited them on purpose.
+- Five wrong passwords lock that email out for 15 minutes.
+
 ## Updating worksheets
 
 Push to the repository. Railway redeploys and the new content is live immediately; student work on the volume is untouched.
@@ -240,6 +256,8 @@ GitHub Actions runs three things on every pull request, on Node 20 and 22: that 
 | Everyone's work is gone and there's no volume backup | Sign in as yourself and upload your most recent **class backup** from the dashboard. Work done since that file was downloaded is not in it. |
 | 👥 button missing | That email isn't in `INSTRUCTOR_EMAILS`. It's re-read per request, so just reload after fixing it. Check it matches the address the sign-in actually returned. |
 | A student sees "Need admin approval" | Their school blocks unapproved apps for its own accounts. They can sign in with a personal Microsoft account instead. |
+| "Sign in with a password" isn't on the login page | No password account exists yet. Create one with `scripts/add-password-user.js`. |
+| "Too many tries" on password sign-in | Five wrong passwords for that email in 15 minutes. Wait it out, or `--reset` it. |
 | "That account isn't on your instructor's list" | `ALLOWED_EMAIL_DOMAINS` doesn't include their address's domain. |
 | Server won't start at all | It refuses to run with no sign-in configured, with no persistent disk, or when it cannot write to `DATA_DIR`. The boot log names the cause, the variables it needs, and which ones it can currently see. |
 | Students see a spinner for a long time | Reviews are queued behind `AI_CONCURRENCY`. Raise it if your rate limits allow. |
@@ -257,7 +275,7 @@ All worksheet content — worksheets, sections, steps, video segments, rubrics, 
 
 [`curriculum.js`](curriculum.js) projects that content into the flat, decided shape the dashboard wants — XP defaults applied, rubrics split into lines, every step given a stable `sectionId/stepId` key. It runs in both the browser and Node, and never mutates `WORKSHEETS`.
 
-The server ([`server.js`](server.js)) serves the static app and routes requests; the work is in [`lib/`](lib): `prompts.js` (the review persona and every prompt, as pure functions), `store.js` (per-student state, snapshots, profiles), `ai.js` (provider calls plus concurrency, single-flight and daily caps), `auth.js` (Microsoft sign-in and signed session cookies), `approvals.js` (an instructor passing a step the AI won't), and `records.js` (one student's stored state, shaped into the record the dashboard reads).
+The server ([`server.js`](server.js)) serves the static app and routes requests; the work is in [`lib/`](lib): `prompts.js` (the review persona and every prompt, as pure functions), `store.js` (per-student state, snapshots, profiles), `ai.js` (provider calls plus concurrency, single-flight and daily caps), `auth.js` (Microsoft sign-in and signed session cookies), `accounts.js` (password accounts for invited guests), `approvals.js` (an instructor passing a step the AI won't), and `records.js` (one student's stored state, shaped into the record the dashboard reads).
 
 The front-end is a hash-routed single-page app — no framework, no build step, classic `<script>` tags whose order in [`index.html`](public/index.html) is the dependency graph. [`public/app.js`](public/app.js) is the student's worksheets; the `dash-*.js` files are the instructor's dashboard, kept separate so the two halves don't grow into each other: `dash-aggregate.js` (every number, as pure functions), `dash-ui.js` (HTML-string helpers), `dash-store.js` (what's loaded and how), `dash-app.js` (its router), and one file per screen.
 
