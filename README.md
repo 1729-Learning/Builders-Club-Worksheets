@@ -165,7 +165,7 @@ railway ssh -- node scripts/add-password-user.js --email guest@example.com --nam
 
 It prints a **one-time password**. Pass it on privately. They open the site, expand **Sign in with a password** under the Microsoft button, and must choose their own password (10+ characters) before anything else loads. They can change it later under ⚙ Settings. That link only appears once at least one password account exists, so a class that never uses one never sees it.
 
-- **Make them an instructor** by adding the same email to `INSTRUCTOR_EMAILS`, exactly as for anyone else. It takes effect on their next reload.
+- **Make them an instructor** by adding the same email to `INSTRUCTOR_EMAILS`, exactly as for anyone else. It takes effect once the service redeploys with the new value (see the configuration reference).
 - **Forgotten password:** run the same command with `--reset` instead of `--name`. They get a new one-time password, every session they had ends, and their work is kept.
 - **Remove them:** delete the file the command printed (under `/data/accounts/`). Their sessions end on the next request. Their work stays under `students/` until you delete that too.
 - Accounts live in `/data/accounts/`, outside the class backup, so password hashes never end up in a downloaded file. `ALLOWED_EMAIL_DOMAINS` doesn't apply to them; you invited them on purpose.
@@ -229,7 +229,7 @@ GitHub Actions runs three things on every pull request, on Node 20 and 22: that 
 | `MS_CLIENT_ID` / `MS_CLIENT_SECRET` | — | The app registration. Both required. |
 | `MS_TENANT_ID` | multi-tenant | Leave unset so any Microsoft account can sign in. A Directory (tenant) ID restricts sign-in to that directory. |
 | `ALLOWED_EMAIL_DOMAINS` | empty | Comma-separated domains allowed to sign in; subdomains included. Empty allows any account. |
-| `INSTRUCTOR_EMAILS` | empty | Comma-separated emails that get the dashboard. Case-insensitive, re-read on every request. |
+| `INSTRUCTOR_EMAILS` | empty | Comma-separated emails that get the dashboard. Case-insensitive. A change reaches the server only when it redeploys: on Railway, deploy the staged change. Nobody has to sign in again; their role updates on their next reload. |
 | `ANTHROPIC_API_KEY` | — | Enables the Claude engine. |
 | `OPENAI_API_KEY` | — | Enables the Codex (OpenAI) engine. |
 | `REVIEW_BACKEND` | `auto` | Default engine: `claude`, `codex`, or `auto`. Students can switch only when both keys are set. |
@@ -254,7 +254,7 @@ GitHub Actions runs three things on every pull request, on Node 20 and 22: that 
 | Reviews say the reviewer is unavailable | No API key set, a key that's invalid or out of credit, or that student hit `REVIEW_DAILY_CAP`. The logs say which. |
 | A student's progress vanished after a deploy | The Volume isn't attached, or `DATA_DIR` points somewhere off it. The server now refuses to start in the first case and warns in the second; check the `data:` line in the boot log against your mount path. |
 | Everyone's work is gone and there's no volume backup | Sign in as yourself and upload your most recent **class backup** from the dashboard. Work done since that file was downloaded is not in it. |
-| 👥 button missing | That email isn't in `INSTRUCTOR_EMAILS`. It's re-read per request, so just reload after fixing it. Check it matches the address the sign-in actually returned. |
+| 👥 button missing | That email isn't in `INSTRUCTOR_EMAILS`, or it was just added and the service hasn't redeployed yet. Deploy the change, then reload. Check it matches the address the sign-in actually returned. |
 | A student sees "Need admin approval" | Their school blocks unapproved apps for its own accounts. They can sign in with a personal Microsoft account instead. |
 | "Sign in with a password" isn't on the login page | No password account exists yet. Create one with `scripts/add-password-user.js`. |
 | "Too many tries" on password sign-in | Five wrong passwords for that email in 15 minutes. Wait it out, or `--reset` it. |
