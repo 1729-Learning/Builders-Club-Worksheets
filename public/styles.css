@@ -332,6 +332,7 @@ textarea.answer:disabled{cursor:not-allowed}
 
 footer.foot{position:relative;z-index:2;max-width:780px;margin:0 auto;padding:0 20px 60px;text-align:center}
 footer.foot .line{font-family:var(--font-mono);font-size:11px;color:var(--muted);letter-spacing:.06em;border-top:2px dashed var(--hair);padding-top:18px}
+footer.foot a{color:var(--muted)}
 
 .finale{text-align:center}
 .finale .trophy{font-size:38px}

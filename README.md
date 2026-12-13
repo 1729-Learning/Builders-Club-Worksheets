@@ -190,6 +190,10 @@ GOOGLE_CLIENT_SECRET=<Client secret>
 - **Other addresses get their own account.** A Google account can be registered with any outside address (Yahoo, a school's Microsoft address), and Google doesn't keep checking that the person still owns it. Those accounts sign in, but always to a workspace of their own, always as a student, and not at all once `ALLOWED_EMAIL_DOMAINS` is set, since they can't prove their domain. So nobody can make a Google account with someone else's address and open that person's work or dashboard.
 - An instructor who wants the dashboard through Google needs a Gmail or Workspace address in `INSTRUCTOR_EMAILS`.
 
+### Privacy policy
+
+[`public/privacy.html`](public/privacy.html) is served at `/privacy` and linked from the footer of every page. Paste `https://YOUR-DOMAIN/privacy` into Google's consent screen (**Branding → Privacy policy link**). It describes what the code actually does, so update it in the same change whenever student data reaches a new service, a new cookie appears, or something new gets stored.
+
 ## Updating worksheets
 
 Push to the repository. Railway redeploys and the new content is live immediately; student work on the volume is untouched.
