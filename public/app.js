@@ -2556,8 +2556,7 @@ function renderLogin({ devLogin, microsoft, google, configured, problem, passwor
     ${note ? `<section class="section is-active"><p class="sec-tagline login-err">${esc(note)}</p></section>` : ''}
     ${microsoft ? signInCard : google ? googleCard : (passwordLogin ? '' : nothingCard)}
     ${passwordLogin ? passwordLoginHTML(!microsoft && !google) : ''}
-    ${devLogin ? '<div class="answer-tools"><a class="ask-btn" href="/auth/dev" title="Local development only \u2014 add ?as=name for another test student">Dev sign-in</a></div>' : ''}
-    <p class="login-privacy"><a href="/privacy">Privacy</a></p>`;
+    ${devLogin ? '<div class="answer-tools"><a class="ask-btn" href="/auth/dev" title="Local development only \u2014 add ?as=name for another test student">Dev sign-in</a></div>' : ''}`;
   wirePasswordLogin();
 }
 

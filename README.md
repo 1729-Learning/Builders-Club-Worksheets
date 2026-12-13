@@ -192,7 +192,7 @@ GOOGLE_CLIENT_SECRET=<Client secret>
 
 ### Privacy policy
 
-[`public/privacy.html`](public/privacy.html) is served at `/privacy` and linked from the sign-in page. Paste `https://YOUR-DOMAIN/privacy` into Google's consent screen (**Branding → Privacy policy link**). It describes what the code actually does, so update it in the same change whenever student data reaches a new service, a new cookie appears, or something new gets stored.
+[`public/privacy.html`](public/privacy.html) is served at `/privacy` and linked from the footer of every page. Paste `https://YOUR-DOMAIN/privacy` into Google's consent screen (**Branding → Privacy policy link**). It describes what the code actually does, so update it in the same change whenever student data reaches a new service, a new cookie appears, or something new gets stored.
 
 ## Updating worksheets
 
