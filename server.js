@@ -93,6 +93,8 @@ const ARCHIVE_MAX_BYTES = 64_000_000;
 function serveStatic(req, res) {
   let urlPath = decodeURIComponent(new URL(req.url, 'http://x').pathname);
   if (urlPath === '/') urlPath = '/index.html';
+  // A clean public URL: Google's consent screen and the sign-in page link here.
+  if (urlPath === '/privacy') urlPath = '/privacy.html';
   // Two files are shared between the browser and the server, so they live in the
   // project root rather than public/ — serve them from there. Exact matches only,
   // which is what keeps the traversal guard below honest.
