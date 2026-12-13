@@ -135,7 +135,7 @@ function settingsPayload(oid) {
    honest; that is the same bet listStudents already makes. */
 function classRecords() {
   return store.exportArchive().students
-    .filter(s => !(s.profile || {}).ins && auth.roleFor((s.profile || {}).email) !== 'instructor')
+    .filter(s => !(s.profile || {}).ins && auth.roleForProfile(s.profile) !== 'instructor')
     .map(s => records.toRecord({ oid: s.oid, state: s.state, profile: s.profile, settings: s.settings }));
 }
 
@@ -169,7 +169,7 @@ async function handleApi(req, res, pathname, url) {
     // It is a roster of students, so instructors browsing their own class don't
     // belong in it. Computed live, so the list follows INSTRUCTOR_EMAILS; the
     // `ins` flag keeps any profile left over from the class-code era out too.
-    const students = store.listStudents().filter(s => !s.ins && auth.roleFor(s.email) !== 'instructor');
+    const students = store.listStudents().filter(s => !s.ins && auth.roleForProfile(s) !== 'instructor');
     return sendJSON(res, 200, { students });
   }
 

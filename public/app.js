@@ -2507,7 +2507,6 @@ function renderLogin({ devLogin, microsoft, google, configured, problem, passwor
     expired: 'That sign-in took too long and expired. Give it another go.',
     tenant: 'That account isn\u2019t part of the directory this site accepts. Use the account your instructor told you to.',
     domain: 'That account isn\u2019t on your instructor\u2019s list. Sign in with your school address, or ask them to add you.',
-    'google-email': 'Google sign-in works with Gmail and Google Workspace addresses. Use one of those, or another way to sign in.',
     unconfigured: 'Sign-in isn\u2019t set up on this site yet \u2014 your instructor needs to finish configuring it.',
     // A tenant that blocks unapproved apps sends people back without a token.
     consent: 'Your school blocked this app for school accounts. Sign in with a personal Microsoft account instead, or ask your instructor.',
@@ -2517,9 +2516,9 @@ function renderLogin({ devLogin, microsoft, google, configured, problem, passwor
     <section class="section is-active">
       <div class="sec-headtext">
         <div class="sec-kicker">SIGN IN</div>
-        <h2 class="sec-title">Use your Microsoft account</h2>
+        <h2 class="sec-title">${google ? 'Use your Microsoft or Google account' : 'Use your Microsoft account'}</h2>
       </div>
-      <p class="sec-tagline">Your school account, or a personal Microsoft account \u2014 either works. We keep your name, your email, and your worksheet answers, and nothing else.</p>
+      <p class="sec-tagline">${google ? 'Your school account, or a personal Microsoft or Google account \u2014 any of them works.' : 'Your school account, or a personal Microsoft account \u2014 either works.'} We keep your name, your email, and your worksheet answers, and nothing else.</p>
       <div class="answer-tools">
         <a class="btn" href="/auth/login">Sign in with Microsoft \u25b8</a>
         ${google ? '<a class="btn white" href="/auth/google">Sign in with Google \u25b8</a>' : ''}

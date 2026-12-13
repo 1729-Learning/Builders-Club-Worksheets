@@ -1,8 +1,9 @@
 'use strict';
 
 // Google sign-in end to end through lib/auth.js: the redirect, the callback
-// with Google's token endpoint stubbed, the ID-token checks, which addresses
-// get in, and landing on work that already exists under the same address.
+// with Google's token endpoint stubbed, the ID-token checks, who gets in, and
+// landing on work that already exists under the same address — only when it is
+// an address Google vouches for.
 // Signing, the session cookie and the disk are real.
 const { test, after } = require('node:test');
 const assert = require('node:assert/strict');
@@ -12,14 +13,13 @@ const os = require('node:os');
 const path = require('node:path');
 
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'builders-google-'));
-const KEYS = ['DATA_DIR', 'INSTRUCTOR_EMAILS', 'GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET', 'GOOGLE_ALLOWED_EMAILS', 'ALLOWED_EMAIL_DOMAINS', 'PUBLIC_BASE_URL'];
+const KEYS = ['DATA_DIR', 'INSTRUCTOR_EMAILS', 'GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET', 'ALLOWED_EMAIL_DOMAINS', 'PUBLIC_BASE_URL'];
 const saved = Object.fromEntries(KEYS.map(k => [k, process.env[k]]));
 Object.assign(process.env, {
   DATA_DIR: dataDir,
   INSTRUCTOR_EMAILS: 'mentor@partner.example',
   GOOGLE_CLIENT_ID: 'client-123.apps.googleusercontent.com',
   GOOGLE_CLIENT_SECRET: 'shh',
-  GOOGLE_ALLOWED_EMAILS: 'Mentor@Partner.example, someone@gmail.com, linked@school.example',
   PUBLIC_BASE_URL: 'https://worksheets.example',
 });
 delete process.env.ALLOWED_EMAIL_DOMAINS;
@@ -97,7 +97,7 @@ test('the redirect to Google carries state, nonce and an S256 PKCE challenge', a
   for (const k of ['state', 'nonce', 'code_challenge']) assert.ok(u.searchParams.get(k), k);
 });
 
-test('a listed Workspace address signs in, as the instructor INSTRUCTOR_EMAILS names', async () => {
+test('a Workspace address signs in, as the instructor INSTRUCTOR_EMAILS names', async () => {
   const { r, user, tokenRequest, challenge } = await signInWithGoogle();
   assert.equal(r.location, '/');
   assert.equal(user.email, 'mentor@partner.example');
@@ -142,10 +142,12 @@ test('an address with existing Microsoft work signs in to that work', async () =
 
 /* ---------------------------------------------------------------- who is turned away */
 
-test('an address not on GOOGLE_ALLOWED_EMAILS is turned away', async () => {
-  const { r, session } = await signInWithGoogle({ sub: '888', email: 'stranger@gmail.com', hd: undefined });
-  assert.equal(r.location, '/?auth=domain');
-  assert.equal(session, undefined);
+test('any Google account signs in, including one that is new here', async () => {
+  const { r, user } = await signInWithGoogle({ sub: '888', email: 'stranger@gmail.com', hd: undefined, name: 'New Person' });
+  assert.equal(r.location, '/');
+  assert.equal(user.oid, google.oidForSub('888'));
+  assert.equal(user.role, 'student');
+  assert.equal(store.readProfile(user.oid).name, 'New Person');
 });
 
 test('a callback whose state is not ours is refused', async () => {
@@ -154,34 +156,55 @@ test('a callback whose state is not ours is refused', async () => {
   assert.equal(session, undefined);
 });
 
-test('an outside address on a consumer Google account is refused, even when listed', async () => {
-  // linked@school.example is listed, but without hd Google is not its mail host.
-  const { r, session } = await signInWithGoogle({ sub: '999', email: 'linked@school.example', hd: undefined });
-  assert.equal(r.location, '/?auth=google-email');
-  assert.equal(session, undefined);
+/* A consumer Google account can be registered with any outside address, so
+   that address is shown but never trusted: someone who made a Google account
+   with an instructor's or a student's address must get neither their role nor
+   their work. */
+test('an outside address Google does not vouch for signs in to its own workspace, as a student', async () => {
+  const msOid = '22222222-3333-4444-8555-666666666666';
+  store.upsertProfile({ oid: msOid, name: 'Real Owner', email: 'owner@school.example' });
+  const asOwner = await signInWithGoogle({ sub: '4242', email: 'owner@school.example', hd: undefined });
+  assert.equal(asOwner.r.location, '/');
+  assert.notEqual(asOwner.user.oid, msOid, 'not linked to the real owner\'s work');
+  assert.equal(asOwner.user.oid, google.oidForSub('4242'));
+  assert.equal(asOwner.user.unverifiedEmail, true);
+  assert.equal(store.readProfile(asOwner.user.oid).unverified, true);
+
+  const asInstructor = await signInWithGoogle({ sub: '4343', email: 'mentor@partner.example', hd: undefined });
+  assert.equal(asInstructor.user.role, 'student', 'INSTRUCTOR_EMAILS does not apply');
+  assert.equal(auth.roleForProfile(store.readProfile(asInstructor.user.oid)), 'student', 'stays on the roster');
+
+  // Nor does it become the account a later, trusted sign-in links to.
+  assert.equal(store.findOidByEmail('owner@school.example'), msOid);
+  const fresh = await signInWithGoogle({ sub: '4444', email: 'nobody-else@gmail.com', hd: undefined });
+  assert.equal(fresh.user.unverifiedEmail, false);
 });
 
-test('taking someone off GOOGLE_ALLOWED_EMAILS ends their session on the next request', async () => {
-  const { session } = await signInWithGoogle();
-  assert.ok(auth.sessionFromRequest(req([session])));
-  const before = process.env.GOOGLE_ALLOWED_EMAILS;
-  process.env.GOOGLE_ALLOWED_EMAILS = 'someone@gmail.com';
-  try { assert.equal(auth.sessionFromRequest(req([session])), null); }
-  finally { process.env.GOOGLE_ALLOWED_EMAILS = before; }
+test('an unverified email is treated the same as an outside address', async () => {
+  const { user } = await signInWithGoogle({ sub: '5151', email: 'mentor@partner.example', email_verified: false });
+  assert.equal(user.role, 'student');
+  assert.equal(user.oid, google.oidForSub('5151'));
 });
 
-test('without GOOGLE_ALLOWED_EMAILS, Google follows ALLOWED_EMAIL_DOMAINS', () => {
-  const before = process.env.GOOGLE_ALLOWED_EMAILS;
-  delete process.env.GOOGLE_ALLOWED_EMAILS;
+test('ALLOWED_EMAIL_DOMAINS applies to Google, and turns away addresses Google cannot vouch for', async () => {
+  process.env.ALLOWED_EMAIL_DOMAINS = 'partner.example';
   try {
-    assert.equal(auth._internal.googleEmailAllowed('anyone@gmail.com'), true);
-    process.env.ALLOWED_EMAIL_DOMAINS = 'partner.example';
-    assert.equal(auth._internal.googleEmailAllowed('anyone@gmail.com'), false);
-    assert.equal(auth._internal.googleEmailAllowed('mentor@partner.example'), true);
-  } finally {
-    process.env.GOOGLE_ALLOWED_EMAILS = before;
-    delete process.env.ALLOWED_EMAIL_DOMAINS;
-  }
+    assert.equal((await signInWithGoogle()).r.location, '/', 'a Workspace address in the domain');
+    assert.equal((await signInWithGoogle({ sub: '6', email: 'x@gmail.com', hd: undefined })).r.location, '/?auth=domain');
+    // Claims the domain but Google isn't its mail host, so it proves nothing.
+    assert.equal((await signInWithGoogle({ sub: '7', email: 'mentor@partner.example', hd: undefined })).r.location, '/?auth=domain');
+  } finally { delete process.env.ALLOWED_EMAIL_DOMAINS; }
+});
+
+test('narrowing ALLOWED_EMAIL_DOMAINS ends Google sessions it no longer covers', async () => {
+  const { session } = await signInWithGoogle({ sub: '8', email: 'someone@gmail.com', hd: undefined });
+  const unverified = await signInWithGoogle({ sub: '9', email: 'a@partner.example', hd: undefined });
+  assert.ok(auth.sessionFromRequest(req([session])));
+  process.env.ALLOWED_EMAIL_DOMAINS = 'partner.example';
+  try {
+    assert.equal(auth.sessionFromRequest(req([session])), null);
+    assert.equal(auth.sessionFromRequest(req([unverified.session])), null);
+  } finally { delete process.env.ALLOWED_EMAIL_DOMAINS; }
 });
 
 /* ---------------------------------------------------------------- the ID token */
@@ -190,14 +213,18 @@ test('checkIdToken refuses a token for another client, issuer, nonce, or past it
   const nonce = 'n1';
   const ok = jwt(claimsFor({ nonce }));
   assert.equal(google.checkIdToken(ok, { nonce }).email, 'mentor@partner.example');
+  assert.equal(google.checkIdToken(ok, { nonce }).trusted, true);
+  for (const over of [{ email_verified: false }, { hd: 'other.example' }, { hd: undefined }]) {
+    assert.equal(google.checkIdToken(jwt(claimsFor({ nonce, ...over })), { nonce }).trusted, false, JSON.stringify(over));
+  }
+  assert.equal(google.checkIdToken(jwt(claimsFor({ nonce, email: 'a@gmail.com', hd: undefined })), { nonce }).trusted, true);
   const bad = [
     [{ aud: 'someone-else' }, /another client/],
     [{ iss: 'https://evil.example' }, /issuer/],
     [{ nonce: 'n2' }, /nonce/],
     [{ exp: Math.floor(Date.now() / 1000) - 3600 }, /expired/],
     [{ sub: undefined }, /no sub/],
-    [{ email_verified: false }, /vouches/],
-    [{ hd: 'other.example' }, /vouches/],
+    [{ email: undefined }, /no email/],
   ];
   for (const [over, why] of bad) {
     assert.throws(() => google.checkIdToken(jwt(claimsFor({ nonce, ...over })), { nonce }), why, JSON.stringify(over));

@@ -171,9 +171,9 @@ It prints a **one-time password**. Pass it on privately. They open the site, exp
 - Accounts live in `/data/accounts/`, outside the class backup, so password hashes never end up in a downloaded file. `ALLOWED_EMAIL_DOMAINS` doesn't apply to them; you invited them on purpose.
 - Five wrong passwords lock that email out for 15 minutes.
 
-### Google sign-in, for named people
+### Google sign-in
 
-Someone whose email is on Google — a partner on Google Workspace, say — can sign in with Google instead. It sits beside the Microsoft button, and it's meant for a few people you name, not the whole class.
+Optional. Adds **Sign in with Google** beside the Microsoft button, for anyone whose account is on Google: a partner on Google Workspace, or a student with a Gmail address.
 
 1. In the [Google Cloud console](https://console.cloud.google.com), pick or create a project.
 2. **Google Auth Platform → Branding** (first time only): app name, a support email, and under **Authorized domains** your site's domain (e.g. `thebuildersclub.org`). **Audience**: *External*, then **Publish app** so it's *In production*. Testing mode only lets in accounts you list there, and expires their sign-ins after 7 days. The app asks only for `openid`, `email` and `profile`, so Google doesn't review it.
@@ -183,13 +183,12 @@ Someone whose email is on Google — a partner on Google Workspace, say — can 
 ```
 GOOGLE_CLIENT_ID=<Client ID>
 GOOGLE_CLIENT_SECRET=<Client secret>
-GOOGLE_ALLOWED_EMAILS=partner@example.org
 ```
 
-- **`GOOGLE_ALLOWED_EMAILS` is the gate.** Only those addresses get in with Google. Leave it empty and Google follows `ALLOWED_EMAIL_DOMAINS` instead, which, if that is empty too, lets in every Google account in the world on your AI budget. The boot log warns when that's the case.
-- **Same work, any door.** A Google sign-in for an address that already has work here, from Microsoft or a password account, opens that same work. An instructor is still whoever `INSTRUCTOR_EMAILS` names.
-- **Gmail and Google Workspace addresses only.** A Google account can be made with any outside address, which Google doesn't keep checking, so the site trusts an address only where Google is its mail host. Anyone else gets a message saying so.
-- Removing someone from the list ends their session on their next request.
+- **Who gets in** follows the same rule as Microsoft: any Google account, unless `ALLOWED_EMAIL_DOMAINS` is set. The boot log warns when it's open to everyone, because every new account can spend your AI budget.
+- **Same work, any door.** A Google sign-in with a Gmail or Google Workspace address that already has work here, from Microsoft or a password account, opens that same work. An instructor is still whoever `INSTRUCTOR_EMAILS` names.
+- **Other addresses get their own account.** A Google account can be registered with any outside address (Yahoo, a school's Microsoft address), and Google doesn't keep checking that the person still owns it. Those accounts sign in, but always to a workspace of their own, always as a student, and not at all once `ALLOWED_EMAIL_DOMAINS` is set, since they can't prove their domain. So nobody can make a Google account with someone else's address and open that person's work or dashboard.
+- An instructor who wants the dashboard through Google needs a Gmail or Workspace address in `INSTRUCTOR_EMAILS`.
 
 ## Updating worksheets
 
@@ -248,9 +247,8 @@ GitHub Actions runs three things on every pull request, on Node 20 and 22: that 
 | `SESSION_DAYS` | `30` | How long a sign-in lasts. |
 | `MS_CLIENT_ID` / `MS_CLIENT_SECRET` | — | The app registration. Both required. |
 | `MS_TENANT_ID` | multi-tenant | Leave unset so any Microsoft account can sign in. A Directory (tenant) ID restricts sign-in to that directory. |
-| `ALLOWED_EMAIL_DOMAINS` | empty | Comma-separated domains allowed to sign in; subdomains included. Empty allows any account. |
-| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | — | A Google OAuth web client. Both set turns on **Sign in with Google**. |
-| `GOOGLE_ALLOWED_EMAILS` | empty | Comma-separated emails allowed to sign in with Google. Empty falls back to `ALLOWED_EMAIL_DOMAINS`. |
+| `ALLOWED_EMAIL_DOMAINS` | empty | Comma-separated domains allowed to sign in, with Microsoft or Google; subdomains included. Empty allows any account. |
+| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | — | A Google OAuth web client. Both set turns on **Sign in with Google**, under the same `ALLOWED_EMAIL_DOMAINS` rule as Microsoft. |
 | `INSTRUCTOR_EMAILS` | empty | Comma-separated emails that get the dashboard. Case-insensitive. A change reaches the server only when it redeploys: on Railway, deploy the staged change. Nobody has to sign in again; their role updates on their next reload. |
 | `ANTHROPIC_API_KEY` | — | Enables the Claude engine. |
 | `OPENAI_API_KEY` | — | Enables the Codex (OpenAI) engine. |
@@ -280,10 +278,10 @@ GitHub Actions runs three things on every pull request, on Node 20 and 22: that 
 | A student sees "Need admin approval" | Their school blocks unapproved apps for its own accounts. They can sign in with a personal Microsoft account instead. |
 | "Sign in with a password" isn't on the login page | No password account exists yet. Create one with `scripts/add-password-user.js`. |
 | "Too many tries" on password sign-in | Five wrong passwords for that email in 15 minutes. Wait it out, or `--reset` it. |
-| "That account isn't on your instructor's list" | `ALLOWED_EMAIL_DOMAINS` doesn't include their address's domain, or, for Google, the address isn't in `GOOGLE_ALLOWED_EMAILS`. |
+| "That account isn't on your instructor's list" | `ALLOWED_EMAIL_DOMAINS` doesn't include their address's domain. With Google, it also turns away accounts whose address isn't Gmail or Google Workspace. |
+| Someone signed in with Google but has no 👥 dashboard, or an empty workspace | Their Google account uses an outside address, so the site doesn't trust it for a role or for linking. They sign in with Microsoft, or with a Gmail or Workspace address. |
 | Google says `redirect_uri_mismatch` | The client's **Authorized redirect URIs** must hold your domain plus `/auth/google/callback` exactly. The deploy log prints the one the site uses. |
 | Google says "Access blocked: app has not completed verification" or only some people get in | The OAuth app is still in *Testing*. Publish it under **Audience**. |
-| "Google sign-in works with Gmail and Google Workspace addresses" | Their Google account uses an outside address Google isn't the mail host for. They sign in another way. |
 | Server won't start at all | It refuses to run with no sign-in configured, with no persistent disk, or when it cannot write to `DATA_DIR`. The boot log names the cause, the variables it needs, and which ones it can currently see. |
 | Students see a spinner for a long time | Reviews are queued behind `AI_CONCURRENCY`. Raise it if your rate limits allow. |
 | Someone wants a clean slate | ⚙ Settings → Danger zone → Hard reset. It only touches that one account. |
