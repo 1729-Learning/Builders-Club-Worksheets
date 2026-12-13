@@ -171,6 +171,25 @@ It prints a **one-time password**. Pass it on privately. They open the site, exp
 - Accounts live in `/data/accounts/`, outside the class backup, so password hashes never end up in a downloaded file. `ALLOWED_EMAIL_DOMAINS` doesn't apply to them; you invited them on purpose.
 - Five wrong passwords lock that email out for 15 minutes.
 
+### Google sign-in
+
+Optional. Adds **Sign in with Google** beside the Microsoft button, for anyone whose account is on Google: a partner on Google Workspace, or a student with a Gmail address.
+
+1. In the [Google Cloud console](https://console.cloud.google.com), pick or create a project.
+2. **Google Auth Platform → Branding** (first time only): app name, a support email, and under **Authorized domains** your site's domain (e.g. `thebuildersclub.org`). **Audience**: *External*, then **Publish app** so it's *In production*. Testing mode only lets in accounts you list there, and expires their sign-ins after 7 days. The app asks only for `openid`, `email` and `profile`, so Google doesn't review it.
+3. **Clients → Create client**: type **Web application**, and under **Authorized redirect URIs** add `https://YOUR-DOMAIN/auth/google/callback` exactly. Copy the **Client ID** and **Client secret**.
+4. Set the variables and redeploy:
+
+```
+GOOGLE_CLIENT_ID=<Client ID>
+GOOGLE_CLIENT_SECRET=<Client secret>
+```
+
+- **Who gets in** follows the same rule as Microsoft: any Google account, unless `ALLOWED_EMAIL_DOMAINS` is set. The boot log warns when it's open to everyone, because every new account can spend your AI budget.
+- **Same work, any door.** A Google sign-in with a Gmail or Google Workspace address that already has work here, from Microsoft or a password account, opens that same work. An instructor is still whoever `INSTRUCTOR_EMAILS` names.
+- **Other addresses get their own account.** A Google account can be registered with any outside address (Yahoo, a school's Microsoft address), and Google doesn't keep checking that the person still owns it. Those accounts sign in, but always to a workspace of their own, always as a student, and not at all once `ALLOWED_EMAIL_DOMAINS` is set, since they can't prove their domain. So nobody can make a Google account with someone else's address and open that person's work or dashboard.
+- An instructor who wants the dashboard through Google needs a Gmail or Workspace address in `INSTRUCTOR_EMAILS`.
+
 ## Updating worksheets
 
 Push to the repository. Railway redeploys and the new content is live immediately; student work on the volume is untouched.
@@ -223,12 +242,13 @@ GitHub Actions runs three things on every pull request, on Node 20 and 22: that 
 | Env var | Default | What it does |
 |---|---|---|
 | `PORT` | `4321` | Server port. Railway sets this. |
-| `PUBLIC_BASE_URL` | Railway's domain | Public https origin. Builds the Microsoft redirect URI and decides whether cookies are `Secure`. Filled in from `RAILWAY_PUBLIC_DOMAIN` on Railway. |
+| `PUBLIC_BASE_URL` | Railway's domain | Public https origin. Builds the Microsoft and Google redirect URIs and decides whether cookies are `Secure`. Filled in from `RAILWAY_PUBLIC_DOMAIN` on Railway. |
 | `SESSION_SECRET` | — | Signs session cookies. Required in production; changing it signs everyone out. |
 | `SESSION_DAYS` | `30` | How long a sign-in lasts. |
 | `MS_CLIENT_ID` / `MS_CLIENT_SECRET` | — | The app registration. Both required. |
 | `MS_TENANT_ID` | multi-tenant | Leave unset so any Microsoft account can sign in. A Directory (tenant) ID restricts sign-in to that directory. |
-| `ALLOWED_EMAIL_DOMAINS` | empty | Comma-separated domains allowed to sign in; subdomains included. Empty allows any account. |
+| `ALLOWED_EMAIL_DOMAINS` | empty | Comma-separated domains allowed to sign in, with Microsoft or Google; subdomains included. Empty allows any account. |
+| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | — | A Google OAuth web client. Both set turns on **Sign in with Google**, under the same `ALLOWED_EMAIL_DOMAINS` rule as Microsoft. |
 | `INSTRUCTOR_EMAILS` | empty | Comma-separated emails that get the dashboard. Case-insensitive. A change reaches the server only when it redeploys: on Railway, deploy the staged change. Nobody has to sign in again; their role updates on their next reload. |
 | `ANTHROPIC_API_KEY` | — | Enables the Claude engine. |
 | `OPENAI_API_KEY` | — | Enables the Codex (OpenAI) engine. |
@@ -258,7 +278,10 @@ GitHub Actions runs three things on every pull request, on Node 20 and 22: that 
 | A student sees "Need admin approval" | Their school blocks unapproved apps for its own accounts. They can sign in with a personal Microsoft account instead. |
 | "Sign in with a password" isn't on the login page | No password account exists yet. Create one with `scripts/add-password-user.js`. |
 | "Too many tries" on password sign-in | Five wrong passwords for that email in 15 minutes. Wait it out, or `--reset` it. |
-| "That account isn't on your instructor's list" | `ALLOWED_EMAIL_DOMAINS` doesn't include their address's domain. |
+| "That account isn't on your instructor's list" | `ALLOWED_EMAIL_DOMAINS` doesn't include their address's domain. With Google, it also turns away accounts whose address isn't Gmail or Google Workspace. |
+| Someone signed in with Google but has no 👥 dashboard, or an empty workspace | Their Google account uses an outside address, so the site doesn't trust it for a role or for linking. They sign in with Microsoft, or with a Gmail or Workspace address. |
+| Google says `redirect_uri_mismatch` | The client's **Authorized redirect URIs** must hold your domain plus `/auth/google/callback` exactly. The deploy log prints the one the site uses. |
+| Google says "Access blocked: app has not completed verification" or only some people get in | The OAuth app is still in *Testing*. Publish it under **Audience**. |
 | Server won't start at all | It refuses to run with no sign-in configured, with no persistent disk, or when it cannot write to `DATA_DIR`. The boot log names the cause, the variables it needs, and which ones it can currently see. |
 | Students see a spinner for a long time | Reviews are queued behind `AI_CONCURRENCY`. Raise it if your rate limits allow. |
 | Someone wants a clean slate | ⚙ Settings → Danger zone → Hard reset. It only touches that one account. |
@@ -275,7 +298,7 @@ All worksheet content — worksheets, sections, steps, video segments, rubrics, 
 
 [`curriculum.js`](curriculum.js) projects that content into the flat, decided shape the dashboard wants — XP defaults applied, rubrics split into lines, every step given a stable `sectionId/stepId` key. It runs in both the browser and Node, and never mutates `WORKSHEETS`.
 
-The server ([`server.js`](server.js)) serves the static app and routes requests; the work is in [`lib/`](lib): `prompts.js` (the review persona and every prompt, as pure functions), `store.js` (per-student state, snapshots, profiles), `ai.js` (provider calls plus concurrency, single-flight and daily caps), `auth.js` (Microsoft sign-in and signed session cookies), `accounts.js` (password accounts for invited guests), `approvals.js` (an instructor passing a step the AI won't), and `records.js` (one student's stored state, shaped into the record the dashboard reads).
+The server ([`server.js`](server.js)) serves the static app and routes requests; the work is in [`lib/`](lib): `prompts.js` (the review persona and every prompt, as pure functions), `store.js` (per-student state, snapshots, profiles), `ai.js` (provider calls plus concurrency, single-flight and daily caps), `auth.js` (Microsoft and Google sign-in, and signed session cookies), `google.js` (the Google OpenID Connect flow), `accounts.js` (password accounts for invited guests), `approvals.js` (an instructor passing a step the AI won't), and `records.js` (one student's stored state, shaped into the record the dashboard reads).
 
 The front-end is a hash-routed single-page app — no framework, no build step, classic `<script>` tags whose order in [`index.html`](public/index.html) is the dependency graph. [`public/app.js`](public/app.js) is the student's worksheets; the `dash-*.js` files are the instructor's dashboard, kept separate so the two halves don't grow into each other: `dash-aggregate.js` (every number, as pure functions), `dash-ui.js` (HTML-string helpers), `dash-store.js` (what's loaded and how), `dash-app.js` (its router), and one file per screen.
 

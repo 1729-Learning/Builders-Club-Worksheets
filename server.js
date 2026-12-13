@@ -10,7 +10,8 @@
     prompts.js  the review persona and every prompt, as pure functions
     store.js    per-student state, snapshots, settings, profiles, usage
     ai.js       provider calls plus concurrency, single-flight and daily caps
-    auth.js     Microsoft sign-in, signed session cookies, CSRF
+    auth.js     Microsoft and Google sign-in, signed session cookies, CSRF
+    google.js   the Google OpenID Connect flow and ID-token checks
     accounts.js password accounts for invited guests without Microsoft
     approvals.js  an instructor passing a step the AI won't
 
@@ -134,7 +135,7 @@ function settingsPayload(oid) {
    honest; that is the same bet listStudents already makes. */
 function classRecords() {
   return store.exportArchive().students
-    .filter(s => !(s.profile || {}).ins && auth.roleFor((s.profile || {}).email) !== 'instructor')
+    .filter(s => !(s.profile || {}).ins && auth.roleForProfile(s.profile) !== 'instructor')
     .map(s => records.toRecord({ oid: s.oid, state: s.state, profile: s.profile, settings: s.settings }));
 }
 
@@ -168,7 +169,7 @@ async function handleApi(req, res, pathname, url) {
     // It is a roster of students, so instructors browsing their own class don't
     // belong in it. Computed live, so the list follows INSTRUCTOR_EMAILS; the
     // `ins` flag keeps any profile left over from the class-code era out too.
-    const students = store.listStudents().filter(s => !s.ins && auth.roleFor(s.email) !== 'instructor');
+    const students = store.listStudents().filter(s => !s.ins && auth.roleForProfile(s) !== 'instructor');
     return sendJSON(res, 200, { students });
   }
 
@@ -406,6 +407,8 @@ const server = http.createServer(async (req, res) => {
     if (pathname === '/auth/login' && req.method === 'GET') return auth.beginLogin(req, res);
     if (pathname === '/auth/callback' && req.method === 'GET') return auth.finishLogin(req, res, url.searchParams);
     if (pathname === '/auth/logout') return auth.logout(req, res);
+    if (pathname === '/auth/google' && req.method === 'GET') return auth.beginGoogleLogin(req, res);
+    if (pathname === '/auth/google/callback' && req.method === 'GET') return await auth.finishGoogleLogin(req, res, url.searchParams);
     if (pathname === '/auth/dev' && req.method === 'GET') return auth.devLogin(req, res, url.searchParams);
     if (pathname === '/auth/password' && req.method === 'POST') {
       // Outside /api, so the origin check handleApi makes has to happen here.
