@@ -103,7 +103,12 @@ async function api(path, opts) {
 
 function showAuthBanner() {
   const b = document.getElementById('authBanner');
-  if (b) b.hidden = false;
+  if (!b) return;
+  // Back in through the way they came in, not always Microsoft's door.
+  const link = b.querySelector('a');
+  const via = me && me.signIn;
+  if (link) link.href = via === 'google' ? '/auth/google' : via === 'password' ? '/' : '/auth/login';
+  b.hidden = false;
 }
 
 function hideAuthBanner() {
@@ -2495,13 +2500,14 @@ function wire() {
 
 /* Signed out. The worksheets themselves say nothing about who you are, so this
    is the whole gate: one button that hands off to Microsoft. */
-function renderLogin({ devLogin, microsoft, configured, problem, passwordLogin }) {
+function renderLogin({ devLogin, microsoft, google, configured, problem, passwordLogin }) {
   document.body.classList.add('anon');
   const note = {
     failed: 'That sign-in didn\u2019t go through. Try again, and tell your instructor if it keeps happening.',
     expired: 'That sign-in took too long and expired. Give it another go.',
     tenant: 'That account isn\u2019t part of the directory this site accepts. Use the account your instructor told you to.',
     domain: 'That account isn\u2019t on your instructor\u2019s list. Sign in with your school address, or ask them to add you.',
+    'google-email': 'Google sign-in works with Gmail and Google Workspace addresses. Use one of those, or another way to sign in.',
     unconfigured: 'Sign-in isn\u2019t set up on this site yet \u2014 your instructor needs to finish configuring it.',
     // A tenant that blocks unapproved apps sends people back without a token.
     consent: 'Your school blocked this app for school accounts. Sign in with a personal Microsoft account instead, or ask your instructor.',
@@ -2516,6 +2522,20 @@ function renderLogin({ devLogin, microsoft, configured, problem, passwordLogin }
       <p class="sec-tagline">Your school account, or a personal Microsoft account \u2014 either works. We keep your name, your email, and your worksheet answers, and nothing else.</p>
       <div class="answer-tools">
         <a class="btn" href="/auth/login">Sign in with Microsoft \u25b8</a>
+        ${google ? '<a class="btn white" href="/auth/google">Sign in with Google \u25b8</a>' : ''}
+      </div>
+    </section>`;
+
+  // Google on its own, for a site that has no Microsoft sign-in.
+  const googleCard = `
+    <section class="section is-active">
+      <div class="sec-headtext">
+        <div class="sec-kicker">SIGN IN</div>
+        <h2 class="sec-title">Use your Google account</h2>
+      </div>
+      <p class="sec-tagline">We keep your name, your email, and your worksheet answers, and nothing else.</p>
+      <div class="answer-tools">
+        <a class="btn" href="/auth/google">Sign in with Google \u25b8</a>
       </div>
     </section>`;
 
@@ -2535,8 +2555,8 @@ function renderLogin({ devLogin, microsoft, configured, problem, passwordLogin }
       <p>Scaffolded worksheets with an AI reviewer built in. Sign in and pick up exactly where you left off \u2014 your answers save themselves as you type.</p>
     </section>
     ${note ? `<section class="section is-active"><p class="sec-tagline login-err">${esc(note)}</p></section>` : ''}
-    ${microsoft ? signInCard : (passwordLogin ? '' : nothingCard)}
-    ${passwordLogin ? passwordLoginHTML(!microsoft) : ''}
+    ${microsoft ? signInCard : google ? googleCard : (passwordLogin ? '' : nothingCard)}
+    ${passwordLogin ? passwordLoginHTML(!microsoft && !google) : ''}
     ${devLogin ? '<div class="answer-tools"><a class="ask-btn" href="/auth/dev" title="Local development only \u2014 add ?as=name for another test student">Dev sign-in</a></div>' : ''}`;
   wirePasswordLogin();
 }
@@ -2724,6 +2744,7 @@ async function boot() {
     return renderLogin({
       devLogin: !!who.devLogin,
       microsoft: !!who.microsoft,
+      google: !!who.google,
       configured: who.configured,
       passwordLogin: !!who.passwordLogin,
       problem,
@@ -2740,7 +2761,7 @@ async function boot() {
       // The session went away between /api/me and here — ask who we are again
       // so the page offers whichever sign-in methods this site has.
       const again = await fetchMe().catch(() => ({}));
-      return renderLogin({ devLogin: !!again.devLogin, microsoft: !!again.microsoft, configured: again.configured, passwordLogin: !!again.passwordLogin });
+      return renderLogin({ devLogin: !!again.devLogin, microsoft: !!again.microsoft, google: !!again.google, configured: again.configured, passwordLogin: !!again.passwordLogin });
     }
     return renderFatal('We couldn\u2019t load your work just now. Reload the page \u2014 nothing has been changed.');
   }
